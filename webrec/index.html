@@ -21,6 +21,16 @@
       <button data-mode="switch" class="tab" data-ui="switchTab">Speaker-switch</button>
     </nav>
 
+    <div class="cred-row">
+      <label data-ui="credLabel">COS credentials (stored on this device only)</label>
+      <div class="cred-controls">
+        <input id="credId" type="text" placeholder="SecretId" autocomplete="off" />
+        <input id="credKey" type="password" placeholder="SecretKey" autocomplete="off" />
+        <button id="credSave" class="secondary" data-ui="credSave">Save</button>
+      </div>
+      <div id="credStatus" class="cred-status"></div>
+    </div>
+
     <div class="lookup-row">
       <label data-ui="lookupLabel">Find by saved filename</label>
       <div class="lookup-controls">

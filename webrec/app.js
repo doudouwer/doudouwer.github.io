@@ -2,21 +2,29 @@
 (function () {
   "use strict";
 
-  // ---- config (hardcoded per user request) --------------------------------
+  // ---- config -------------------------------------------------------------
+  // Credentials are entered on the page and kept in this browser's
+  // localStorage only. Never commit a SecretId/SecretKey here: this site is
+  // served from a public repo.
   const COS_CFG = {
-    SecretId:  "AKIDe8OPFpBH7h3BRSEl24rPiLrNm6GZfHgy",
-    SecretKey: "71QuGbnm36zg8MK3WkjTxBAj38yYu1tW",
     Bucket:    "jzonzhang-1318299387",
     Region:    "ap-guangzhou",
     Prefix:    "wearvox_acl/",  // all uploads go under this key prefix
   };
+  const CRED_KEY = "wearvox:cosCreds";
+  let cos = null;
 
-  const cos = (typeof COS === "function")
-    ? new COS({
-        SecretId:  COS_CFG.SecretId,
-        SecretKey: COS_CFG.SecretKey,
-      })
-    : null;
+  function loadCreds() {
+    try { return JSON.parse(localStorage.getItem(CRED_KEY) || "{}"); }
+    catch (e) { return {}; }
+  }
+  function initCos() {
+    const c = loadCreds();
+    cos = (typeof COS === "function" && c.id && c.key)
+      ? new COS({ SecretId: c.id, SecretKey: c.key })
+      : null;
+    return cos;
+  }
 
   function fatal(msg) {
     const el = document.querySelector("#prompt");
@@ -64,6 +72,9 @@
     lookupBtn: "Find", lookupOk: "Located: ", lookupErr: "No prompt matched this filename.",
     lookupSpeakerHint: "Speaker set to ",
     relabelBanner: "Re-recording this saved filename: ", relabelClear: "Exit re-record",
+    credLabel: "COS credentials (stored on this device only)",
+    credSave: "Save", credOk: "Credentials saved on this device.",
+    credMissing: "Enter COS SecretId / SecretKey above to enable upload.",
     speakerIdLabel: "Speaker ID", saveSpeaker: "Save",
     recordBtn: "● Record", stopBtn: "■ Stop",
     submitBtn: "Submit & Next", submitAlreadyDone: "Already submitted",
@@ -441,7 +452,7 @@
   function upload(item) {
     return new Promise((resolve, reject) => {
       if (!state.lastBlob) { reject(new Error("no recording")); return; }
-      if (!cos)            { reject(new Error("COS SDK not loaded")); return; }
+      if (!cos)            { reject(new Error(ui("credMissing"))); return; }
       const key = buildKey(item);
       const body = new File([state.lastBlob], key.split("/").pop(), {
         type: state.lastBlob.type || "audio/webm",
@@ -600,7 +611,7 @@
     if (!cos) {
       const s = $("#uploadStatus");
       s.className = "upload-status err";
-      s.textContent = "COS SDK not loaded";
+      s.textContent = ui("credMissing");
       return;
     }
     const reason = ($("#flagReason") && $("#flagReason").value) || "";
@@ -728,6 +739,27 @@
     refreshProgress();
   }
 
+  // ---- COS credentials ----------------------------------------------------
+  function refreshCreds() {
+    const c = loadCreds();
+    const ok = !!(c.id && c.key);
+    const status = $("#credStatus");
+    if (status) {
+      status.textContent = ok ? ui("credOk") : ui("credMissing");
+      status.className = "cred-status " + (ok ? "ok" : "err");
+    }
+    if ($("#credId"))  $("#credId").value  = c.id || "";
+    if ($("#credKey")) $("#credKey").value = c.key || "";
+  }
+
+  function saveCreds() {
+    const id  = (($("#credId")  && $("#credId").value)  || "").trim();
+    const key = (($("#credKey") && $("#credKey").value) || "").trim();
+    localStorage.setItem(CRED_KEY, JSON.stringify({ id, key }));
+    initCos();
+    refreshCreds();
+  }
+
   // ---- navigation ---------------------------------------------------------
   function goTo(idx) {
     const items = listFor(state.mode);
@@ -802,6 +834,9 @@
     document.querySelectorAll("[data-segment]").forEach((b) => {
       b.addEventListener("click", () => setSegment(b.dataset.segment));
     });
+    if ($("#credSave")) {
+      $("#credSave").addEventListener("click", saveCreds);
+    }
 
     // Flag (提示词有误) — show/hide form, submit, cancel
     if ($("#flagBtn")) {
@@ -883,7 +918,7 @@
   }
 
   function main() {
-    if (!cos) {
+    if (typeof COS !== "function") {
       fatal("COS SDK failed to load. Check your network/CDN.");
       return;
     }
@@ -891,7 +926,9 @@
       fatal("prompts.js not loaded.");
       return;
     }
+    initCos();
     wire();
+    refreshCreds();
     setMode("selftalk");
   }
 
