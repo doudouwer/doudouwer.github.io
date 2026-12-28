@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>WearVox Voice Data Collection</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header>
+    <h1>WearVox Voice Data</h1>
+    <div class="speaker-row">
+      <label data-ui="speakerIdLabel">Speaker ID
+        <input id="speakerId" type="text" placeholder="e.g. sp001" autocomplete="off" />
+      </label>
+      <button id="saveSpeaker" class="secondary" data-ui="saveSpeaker">Save</button>
+    </div>
+    <nav class="tabs">
+      <button data-mode="selftalk" class="tab active" data-ui="selfTalkTab">Self-talk</button>
+      <button data-mode="sidetalk" class="tab" data-ui="sideTalkTab">Side-talk</button>
+      <button data-mode="switch" class="tab" data-ui="switchTab">Speaker-switch</button>
+    </nav>
+
+    <div class="lookup-row">
+      <label data-ui="lookupLabel">Find by saved filename</label>
+      <div class="lookup-controls">
+        <input id="lookupInput" type="text" data-ui="lookupPlaceholder"
+               placeholder="e.g. side4 ST_ai_first_fc_talk_ds11__20260905_140044"
+               autocomplete="off" />
+        <button id="lookupBtn" class="secondary" data-ui="lookupBtn">Find</button>
+      </div>
+      <div id="lookupStatus" class="lookup-status"></div>
+      <div id="relabelBanner" class="relabel-banner hidden">
+        <span id="relabelText"></span>
+        <button id="relabelClear" class="secondary" data-ui="relabelClear">Exit re-record</button>
+      </div>
+    </div>
+
+    <div class="progress" id="progress"></div>
+  </header>
+
+  <main id="stage">
+    <section id="prompt" class="prompt-card"></section>
+
+    <section id="segmentRow" class="segment-row hidden">
+      <span class="seg-label" data-ui="segLabel">Take to record:</span>
+      <button class="seg-btn active" data-segment="single" data-ui="segSingle">① A full (single)</button>
+      <button class="seg-btn" data-segment="switch" data-ui="segSwitch">② A half + B half (switch)</button>
+    </section>
+
+    <section class="record-controls">
+      <button id="recBtn" class="rec" data-ui="recordBtn">● Record</button>
+      <button id="stopBtn" class="stop" disabled data-ui="stopBtn">■ Stop</button>
+      <span id="timer" class="timer">00:00</span>
+    </section>
+
+    <section id="playback" class="playback hidden">
+      <audio id="audio" controls></audio>
+      <div class="row">
+        <button id="retakeBtn" class="secondary" data-ui="retakeBtn">Retake</button>
+        <button id="submitBtn" class="primary" data-ui="submitBtn">Submit &amp; Next</button>
+        <button id="flagBtn" class="secondary flag" data-ui="flagBtn">Prompt issue</button>
+      </div>
+      <div id="flagForm" class="flag-form hidden">
+        <div class="flag-form-title" data-ui="flagFormTitle">Flag this prompt</div>
+        <textarea id="flagReason" rows="2" data-ui="flagReasonPlaceholder"></textarea>
+        <div class="row">
+          <button id="flagCancel" class="secondary" data-ui="flagCancel">Cancel</button>
+          <button id="flagSubmit" class="primary" data-ui="flagSubmit">Submit flag</button>
+        </div>
+      </div>
+      <div id="uploadStatus" class="upload-status"></div>
+    </section>
+
+    <section class="nav-row">
+      <button id="prevBtn" class="secondary" data-ui="prevBtn">◀ Prev</button>
+      <button id="skipBtn" class="secondary" data-ui="skipBtn">Skip ▶</button>
+    </section>
+  </main>
+
+  <footer>
+    <small id="footNote"></small>
+  </footer>
+
+  <!-- COS JS SDK v5 -->
+  <script src="https://cdn.jsdelivr.net/npm/cos-js-sdk-v5@1.10.1/dist/cos-js-sdk-v5.min.js"></script>
+  <script src="./prompts.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
