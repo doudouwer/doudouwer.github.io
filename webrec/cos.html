@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WearVox COS Audio Browser</title>
+  <link rel="stylesheet" href="./styles.css?v=3" />
+  <style>
+    .back-row { font-size: 13px; margin-bottom: 10px; }
+    .back-row a { color: #1677ff; text-decoration: none; }
+    .roots { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+    .root-btn, .crumb {
+      padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer;
+      background: #fff; color: #333; border: 1px solid #ccc;
+    }
+    .root-btn.active { background: #1677ff; color: #fff; border-color: #1677ff; }
+    .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 13px; margin-bottom: 8px; }
+    .crumbs .sep { color: #999; }
+    .browser-status { font-size: 12px; color: #555; min-height: 16px; margin-bottom: 10px; }
+    .browser-status.ok  { color: #2ea44f; }
+    .browser-status.err { color: #e63946; }
+    .list-card {
+      background: #fff; border-radius: 10px; padding: 10px 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 12px;
+    }
+    .card-title { font-size: 12px; color: #888; margin-bottom: 6px; }
+    .row {
+      display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+      padding: 8px 6px; border-bottom: 1px solid #f0f0f0; font-size: 14px;
+    }
+    .row:last-child { border-bottom: none; }
+    .row.dir, .row.file { cursor: pointer; }
+    .row.dir:hover, .row.file:hover { background: #f6faff; }
+    .row.file.playing { background: #eef7ee; }
+    .row .ico { font-size: 14px; }
+    .row .name { flex: 1; min-width: 180px; word-break: break-all; }
+    .row .meta { font-size: 11px; color: #999; }
+    .empty { font-size: 13px; color: #999; padding: 6px; }
+    .player-card {
+      background: #fff; border-radius: 10px; padding: 12px 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    }
+    .now-playing { font-size: 12px; color: #666; word-break: break-all; margin-bottom: 8px; }
+    .player-card audio { width: 100%; }
+    #moreRow { margin-bottom: 12px; }
+    #moreRow button { padding: 9px 16px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WearVox COS Audio Browser</h1>
+    <div class="back-row"><a href="./index.html">← Back to recording</a></div>
+
+    <div class="cred-row">
+      <label>COS credentials (stored on this device only)</label>
+      <div class="cred-controls">
+        <input id="credId" type="text" placeholder="SecretId" autocomplete="off" />
+        <input id="credKey" type="password" placeholder="SecretKey" autocomplete="off" />
+        <button id="credSave" class="secondary">Save</button>
+      </div>
+      <div id="credStatus" class="cred-status"></div>
+    </div>
+
+    <div class="roots" id="roots"></div>
+    <div class="crumbs" id="crumbs"></div>
+    <div id="status" class="browser-status"></div>
+  </header>
+
+  <main>
+    <section id="dirs" class="list-card"></section>
+    <section id="files" class="list-card"></section>
+    <div id="moreRow" class="hidden"><button id="moreBtn" class="secondary">Load more</button></div>
+    <section class="player-card">
+      <div id="nowPlaying" class="now-playing">No file selected.</div>
+      <audio id="player" controls></audio>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/cos-js-sdk-v5@1.10.1/dist/cos-js-sdk-v5.min.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const CFG = { Bucket: "jzonzhang-1318299387", Region: "ap-guangzhou" };
+    const ROOTS = ["wearvox_acl/", "wearvox/"];
+    const CRED_KEY = "wearvox:cosCreds";   // shared with index.html
+    const $ = (s) => document.querySelector(s);
+    const AUDIO_RE = /\.(webm|m4a|mp3|wav|ogg|mp4|aac|flac)$/i;
+
+    let cos = null;
+    let root = ROOTS[0];
+    let prefix = root;
+    let contents = [];
+    let dirs = [];
+    let marker = "";
+    let truncated = false;
+
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+    function fmtSize(n) {
+      n = Number(n) || 0;
+      if (n < 1024) return n + " B";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+      return (n / 1024 / 1024).toFixed(1) + " MB";
+    }
+    function status(msg, ok) {
+      const el = $("#status");
+      el.textContent = msg;
+      el.className = "browser-status " + (ok ? "ok" : "err");
+    }
+
+    // Credentials: same localStorage key as the recording page.
+    function loadCreds() {
+      try { return JSON.parse(localStorage.getItem(CRED_KEY) || "{}"); }
+      catch (e) { return {}; }
+    }
+    function initCos() {
+      const c = loadCreds();
+      cos = (typeof COS === "function" && c.id && c.key)
+        ? new COS({ SecretId: c.id, SecretKey: c.key }) : null;
+    }
+    function refreshCreds() {
+      const c = loadCreds(), ok = !!(c.id && c.key);
+      const el = $("#credStatus");
+      el.textContent = ok ? "Credentials saved on this device."
+                          : "Enter COS SecretId / SecretKey above to browse.";
+      el.className = "cred-status " + (ok ? "ok" : "err");
+      $("#credId").value = c.id || "";
+      $("#credKey").value = c.key || "";
+    }
+    function saveCreds() {
+      const id = $("#credId").value.trim(), key = $("#credKey").value.trim();
+      localStorage.setItem(CRED_KEY, JSON.stringify({ id, key }));
+      initCos(); refreshCreds(); list();
+    }
+
+    function renderRoots() {
+      $("#roots").innerHTML = ROOTS.map((r) =>
+        `<button class="root-btn ${r === root ? "active" : ""}" data-root="${esc(r)}">${esc(r)}</button>`
+      ).join("");
+      $("#roots").querySelectorAll("[data-root]").forEach((b) => {
+        b.addEventListener("click", () => { root = b.dataset.root; prefix = root; renderRoots(); list(); });
+      });
+    }
+
+    function renderCrumbs() {
+      const rel = prefix.slice(root.length).replace(/\/$/, "");
+      const parts = rel ? rel.split("/") : [];
+      let acc = root;
+      let html = `<button class="crumb" data-p="${esc(root)}">${esc(root)}</button>`;
+      parts.forEach((p) => {
+        acc += p + "/";
+        html += `<span class="sep">/</span><button class="crumb" data-p="${esc(acc)}">${esc(p)}</button>`;
+      });
+      $("#crumbs").innerHTML = html;
+      $("#crumbs").querySelectorAll("[data-p]").forEach((b) => {
+        b.addEventListener("click", () => { prefix = b.dataset.p; list(); });
+      });
+    }
+
+    // Browse one "folder" using COS delimiter; append=true continues pagination.
+    function list(append) {
+      if (!cos) { status("Enter COS SecretId / SecretKey above to browse.", false); return; }
+      status("Loading...", true);
+      cos.getBucket({
+        Bucket: CFG.Bucket, Region: CFG.Region,
+        Prefix: prefix, Delimiter: "/", MaxKeys: 1000,
+        Marker: append ? marker : "",
+      }, (err, data) => {
+        if (err) {
+          status("List failed: " + (err.message || err.error || JSON.stringify(err)), false);
+          return;
+        }
+        if (!append) { contents = []; dirs = []; }
+        contents = contents.concat(data.Contents || []);
+        dirs = dirs.concat(data.CommonPrefixes || []);
+        truncated = !!data.IsTruncated;
+        marker = data.NextMarker ||
+          (contents.length ? contents[contents.length - 1].Key :
+           (dirs.length ? dirs[dirs.length - 1].Prefix : ""));
+        renderCrumbs(); renderDirs(); renderFiles();
+        $("#moreRow").classList.toggle("hidden", !truncated);
+        status(`${dirs.length} folders, ${contents.length} objects`, true);
+      });
+    }
+
+    function renderDirs() {
+      $("#dirs").innerHTML = dirs.length
+        ? `<div class="card-title">Folders</div>` + dirs.map((d) => {
+            const name = d.Prefix.slice(prefix.length).replace(/\/$/, "");
+            return `<div class="row dir" data-p="${esc(d.Prefix)}">
+                      <span class="ico">📁</span><span class="name">${esc(name)}</span>
+                    </div>`;
+          }).join("")
+        : "";
+      $("#dirs").querySelectorAll("[data-p]").forEach((el) => {
+        el.addEventListener("click", () => { prefix = el.dataset.p; list(); });
+      });
+    }
+
+    function renderFiles() {
+      const files = contents.filter((x) => AUDIO_RE.test(x.Key));
+      $("#files").innerHTML = files.length
+        ? `<div class="card-title">Audio files</div>` + files.map((x) => {
+            const name = x.Key.slice(prefix.length);
+            return `<div class="row file" data-key="${esc(x.Key)}">
+                      <span class="name">${esc(name)}</span>
+                      <span class="meta">${fmtSize(x.Size)} · ${esc(x.LastModified)}</span>
+                    </div>`;
+          }).join("")
+        : `<div class="empty">${contents.length ? "No audio files here." : "Empty folder."}</div>`;
+      $("#files").querySelectorAll("[data-key]").forEach((el) => {
+        el.addEventListener("click", () => play(el.dataset.key));
+      });
+    }
+
+    function play(key) {
+      if (!cos) return;
+      const url = cos.getObjectUrl({
+        Bucket: CFG.Bucket, Region: CFG.Region, Key: key,
+        Sign: true, Expires: 600,
+      });
+      const p = $("#player");
+      p.src = url;
+      $("#nowPlaying").textContent = key;
+      p.play().catch(() => {});
+      $("#files").querySelectorAll("[data-key]").forEach((el) => {
+        el.classList.toggle("playing", el.dataset.key === key);
+      });
+    }
+
+    $("#credSave").addEventListener("click", saveCreds);
+    $("#moreBtn").addEventListener("click", () => list(true));
+    if (typeof COS !== "function") { status("COS SDK failed to load.", false); return; }
+    initCos(); refreshCreds(); renderRoots(); list();
+  })();
+  </script>
+</body>
+</html>
