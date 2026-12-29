@@ -129,6 +129,8 @@ header h1 { margin: 4px 0 10px; font-size: 20px; }
 .hidden { display: none !important; }
 
 footer { margin-top: 20px; color: #888; font-size: 12px; text-align: center; }
+.footer-link { margin-top: 6px; font-size: 13px; }
+.footer-link a { color: #1677ff; text-decoration: none; }
 
 /* flag (提示词有误) button + form */
 button.flag {
