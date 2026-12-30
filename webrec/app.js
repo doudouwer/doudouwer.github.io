@@ -218,7 +218,8 @@
     const modeEn = state.mode === "selftalk" ? ui("selfTalkTab")
                  : state.mode === "sidetalk" ? ui("sideTalkTab")
                  : ui("switchTab");
-    $("#progress").textContent =
+    const who = state.speakerId ? `[${state.speakerId}]  ` : "";
+    $("#progress").textContent = who +
       `${modeEn}  ${state.idx + 1}/${items.length}   (done ${doneN}/${cap})`
       + (state.mode === "switch" ? `   take ${state.segment === "single" ? "1" : "2"}/2` : "")
       + (atCap ? ui("taskCompleteSuffix") : "");
@@ -452,6 +453,10 @@
   function upload(item) {
     return new Promise((resolve, reject) => {
       if (!state.lastBlob) { reject(new Error("no recording")); return; }
+      if (typeof COS !== "function") {
+        reject(new Error("COS SDK failed to load. Check your network/CDN."));
+        return;
+      }
       if (!cos)            { reject(new Error(ui("credMissing"))); return; }
       const key = buildKey(item);
       const body = new File([state.lastBlob], key.split("/").pop(), {
@@ -608,10 +613,12 @@
       alert(ui("setSpeakerFirst"));
       return;
     }
-    if (!cos) {
+    if (typeof COS !== "function" || !cos) {
       const s = $("#uploadStatus");
       s.className = "upload-status err";
-      s.textContent = ui("credMissing");
+      s.textContent = typeof COS !== "function"
+        ? "COS SDK failed to load. Check your network/CDN."
+        : ui("credMissing");
       return;
     }
     const reason = ($("#flagReason") && $("#flagReason").value) || "";
@@ -877,6 +884,9 @@
       const allowed = allowedModes();
       const nextMode = allowed.includes(state.mode) ? state.mode : allowed[0];
       setMode(nextMode);
+      const btn = $("#saveSpeaker");
+      btn.textContent = "Saved ✓";
+      setTimeout(() => { btn.textContent = ui("saveSpeaker"); }, 1500);
     });
     $("#speakerId").addEventListener("change", () => {
       $("#saveSpeaker").click();
@@ -918,9 +928,11 @@
   }
 
   function main() {
+    // A blocked CDN must not disable the whole page: keep navigation usable
+    // and report the problem only when an upload is attempted.
     if (typeof COS !== "function") {
-      fatal("COS SDK failed to load. Check your network/CDN.");
-      return;
+      // eslint-disable-next-line no-console
+      console.warn("COS SDK failed to load; uploads will be unavailable.");
     }
     if (!window.PROMPTS) {
       fatal("prompts.js not loaded.");
